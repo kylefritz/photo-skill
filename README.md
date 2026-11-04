@@ -4,7 +4,8 @@ A [Claude Code](https://claude.com/claude-code) skill for working with an Apple 
 any folder of images) on a Mac: find photos by date, place, person or **what's in them**, look at
 hundreds at a time, find near-duplicates, download originals from iCloud, and, only when asked,
 import files and fix dates. Everything runs on your Mac. Nothing is uploaded except what you choose
-to show the model.
+to show the model. Its companion, [video-skill](https://github.com/kylefritz/video-skill), turns
+what you find into a film.
 
 ![Searching 1,137 trip photos for "a red torii gate"](docs/img/search-torii.jpg)
 
@@ -28,7 +29,7 @@ A coding agent can read images, but not 100,000 of them. So the skill splits the
 ## Install
 
 ```bash
-git clone https://github.com/<you>/photo-skill ~/code/photo-skill
+git clone https://github.com/kylefritz/photo-skill ~/code/photo-skill
 ln -s ~/code/photo-skill ~/.claude/skills/photo-skill
 ```
 
@@ -155,7 +156,17 @@ final call.
 Requires macOS (tested on macOS 26, Apple Silicon), uv, and the Xcode Command Line Tools. Folder
 indexing and contact sheets also work for plain image folders on any Mac.
 
-Pairs with **video-skill**, its companion, which turns photos found here into a film.
+## Companion: video-skill
+
+[**video-skill**](https://github.com/kylefritz/video-skill) turns photos found here into a film,
+and reads video the way this skill reads photos: frames on timestamped contact sheets, judged by
+the model. The demo film in its README was cut from the same trip photos shown above. The two
+skills hand off to each other, so install both:
+
+```bash
+git clone https://github.com/kylefritz/video-skill ~/code/video-skill
+ln -s ~/code/video-skill ~/.claude/skills/video-skill
+```
 
 ## License
 

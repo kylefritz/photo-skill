@@ -174,6 +174,15 @@ osxphotos alike: their preview is all there is.
    hidden asset vanishes from fetches, so "still visible: 0" means it worked.
 5. Verify against a **fresh** snapshot: every logged id present, none trashed, album counts right.
 
+## Photos into a film
+
+For a slideshow, montage or any video made from photos, use the `video-skill` skill
+([github.com/kylefritz/video-skill](https://github.com/kylefritz/video-skill); if it isn't
+installed, offer to clone it into `~/.claude/skills/video-skill`). This skill's part: find and judge
+the shots, `photokit download` the originals (previews are too small for 1080p), re-save them
+without EXIF, and look at each one at full size for people before it goes in a film. video-skill
+reads video the same way this skill reads photos, so its frame sheets work with `check_verdicts.py`.
+
 ## Gotchas
 
 - Photos dates are seconds since 2001-01-01: add `978307200`. Compare `datetime(...)` strings;
