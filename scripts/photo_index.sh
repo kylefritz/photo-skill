@@ -23,10 +23,10 @@ mkdir -p "$DIR"
 
 uv_bin() { command -v uv || mise which uv 2>/dev/null; }
 is_folder() { [ -f "$DIR/source.txt" ] && src=$(cat "$DIR/source.txt") && [ -d "$src" ] && case "$src" in *.photoslibrary) false;; esac; }
-snap() { sh "$HERE/snapshot.sh" "$DIR/$1" "$LIB" >/dev/null && echo "$DIR/$1/Photos.sqlite"; }
+snap() { sh "$HERE/snapshot.sh" "" "$LIB"; }
 search() {  # search ARGS... : adds the snapshot for a Photos index
   if is_folder; then "$(uv_bin)" run --no-project $WITH python -I "$HERE/index_search.py" "$@"
-  else "$(uv_bin)" run --no-project $WITH python -I "$HERE/index_search.py" "$(snap snapshot-search)" "$@"; fi
+  else "$(uv_bin)" run --no-project $WITH python -I "$HERE/index_search.py" "$(snap)" "$@"; fi
 }
 
 cmd=${1:-status}
@@ -45,7 +45,7 @@ build)
   # One lock shared with the nightly job, so two builds never write chunks at once.
   mkdir "$DIR/.build.lock" 2>/dev/null || { echo "a build is already running ($DIR/.build.lock)"; exit 0; }
   trap 'rmdir "$DIR/.build.lock"' EXIT
-  if [ $# -gt 0 ]; then src=$1; else src=$(snap snapshot); fi
+  if [ $# -gt 0 ]; then src=$1; else src=$(snap); fi
   "$(uv_bin)" run --no-project $WITH python -I "$HERE/index_build.py" "$src"
   ;;
 search)
@@ -73,9 +73,10 @@ export PHOTO_INDEX_DIR="$DIR" PHOTOS_LIBRARY="$LIB"
 echo "\$(date '+%Y-%m-%d %H:%M:%S') start"
 mkdir "$DIR/.build.lock" 2>/dev/null || { echo "a build is already running; skipping"; exit 0; }
 trap 'rmdir "$DIR/.build.lock"' EXIT
-sh "$HERE/snapshot.sh" "$DIR/snapshot" "$LIB" >/dev/null
-"$uv" run --no-project $WITH python -I "$HERE/index_build.py" "$DIR/snapshot/Photos.sqlite" 2>&1 \\
+SNAP=\$(sh "$HERE/snapshot.sh" "" "$LIB")
+"$uv" run --no-project $WITH python -I "$HERE/index_build.py" "\$SNAP" 2>&1 \\
   | grep -v -e 'Loading weights' -e 'bos_token_id' -e 'eos_token_id' -e 'Redirects are currently' || true
+/usr/bin/python3 -I "$HERE/photo_text.py" build
 echo "\$(date '+%Y-%m-%d %H:%M:%S') done"
 EOF
   # launchd jobs don't get the terminal's Full Disk Access. This small launcher gets its own grant and

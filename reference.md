@@ -1,8 +1,8 @@
 # Photos.sqlite and osxphotos reference
 
 Checked against Photos database version 5001 on macOS 26 (2026-10). Apple changes this schema
-between releases, so confirm a column exists before trusting a query. Run every query on a snapshot
-(`sh scripts/snapshot.sh <dir>`), never the live file.
+between releases, so confirm a column exists before trusting a query. Run every query on the shared
+snapshot (`sh scripts/snapshot.sh` prints its path), never the live file.
 
 ## Dates
 
@@ -122,7 +122,7 @@ Verified on osxphotos 0.78: `labels`, `ai_caption`, `score.overall`, `search_inf
 
 `apple-photos-mcp` (npm, by sweetrb) wraps osxphotos in a resident process: 41 s cold, then
 0.1-1.1 s per query, with OCR text search, GPS radius, aesthetic score, labels and thumbnails.
-`sh scripts/setup.sh --mcp` installs the reviewed 2.1.23 build, refuses it if the files' SHA-256
+`sh scripts/setup.sh --mcp` installs the reviewed 2.2.5 build (before 2.1.30 it missed changes still in Photos' `-wal`), refuses it if the files' SHA-256
 don't match, builds its Python env with uv and registers it read-only. To upgrade, review the new
 build's `build/index.js`, then update `MCP_VERSION` and both hashes in `setup.sh`. Its write tools
 stay off (they're gated behind `APPLE_PHOTOS_MCP_ENABLE_WRITES=1` and use AppleScript; `photokit

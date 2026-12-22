@@ -122,7 +122,7 @@ signal from the embedding:
 | "torii" | 7 photos mention a torii or gate in caption or labels | top 8 were all torii |
 | "shrine" | place names like "… Shrine" found 57 photos, by *where*, not what's in them | (no notion of place) |
 | captions | generic: "a group of people standing in front of a building" | — |
-| text in the photo (OCR field) | empty for all 1,138 on macOS 26 | — |
+| text in the photo (OCR field) | empty for all 1,138 on macOS 26; `photo_text.py` reads it from Photos' search database instead | — |
 
 Use metadata for *where* and *who*, the index for *what it looks like*, and the model for the
 final call.
@@ -131,12 +131,19 @@ final call.
 
 - The index, the metadata dump and the contact sheets stay on your Mac
   (`~/Library/Application Support/photo-skill/`, or your session's scratch folder), never in git.
-- The skill never opens the live `Photos.sqlite` (an APFS clone is instant), and is read-only
+- The skill never opens the live `Photos.sqlite` (it queries one shared APFS clone), and is read-only
   unless you ask for an import, a date fix, Hidden or Favorite in that conversation.
 - The model sees the sheets it reads. If that matters for a set of photos, say so.
 - Before anything leaves your Mac, re-save it without EXIF (GPS). And **look at full size**:
   Photos' face index said every photo in this README's trip set had no faces, yet several had
   strangers' faces that only showed up at full resolution. The screenshots here were checked by eye.
+
+## Usage log (off by default)
+
+If the folder `~/.local/state/skill-events` exists, the scripts add one line per run to
+`apple-photos.jsonl` there: step, success, milliseconds, counts and an error class. Never ids, paths,
+queries or anything from a photo, and nothing is sent anywhere. The scripts never create the folder, so
+unless you do, nothing is logged. It's how the skill's author finds what to fix.
 
 ## What's in here
 
@@ -144,13 +151,15 @@ final call.
 |---|---|
 | `SKILL.md` | the instructions Claude follows |
 | `reference.md` | Photos.sqlite schema notes and queries, osxphotos, PhotoKit |
-| `scripts/snapshot.sh` | APFS clone of the Photos database to query safely |
+| `scripts/snapshot.sh` | one shared, self-refreshing APFS clone of the Photos database to query safely |
+| `scripts/photo_text.py` | instant search over the words Photos already has: text in pictures, labels, places, people |
 | `scripts/uuid_sheets.sh`, `local_files.py`, `sheets.py` | ids → best local file → labeled contact sheets + manifest |
 | `scripts/check_verdicts.py` | verifies a model pass covered every tile exactly once |
 | `scripts/photo_index.sh`, `index_build.py`, `index_search.py`, `index_runner.c` | the embedding index, search, and nightly job |
 | `scripts/photo_meta.py` | Apple's labels, captions, places and people as JSONL |
-| `scripts/photokit.swift` | download originals from iCloud; import files without driving Photos.app |
-| `scripts/import.py`, `set_dates.py`, `set_flags.swift` | write operations, only on request |
+| `scripts/photokit.sh`, `photokit.swift` | a small app that holds the Photos permission: download originals from iCloud, import files, set Hidden/Favorite |
+| `scripts/event.sh`, `test_*` | optional local usage log (below); tests that need no Photos library |
+| `scripts/import.py`, `set_dates.py` | write operations, only on request |
 | `scripts/setup.sh` | checks and installs prerequisites; `--mcp` adds the optional [apple-photos-mcp](https://www.npmjs.com/package/apple-photos-mcp) server (pinned, hash-checked) |
 
 Requires macOS (tested on macOS 26, Apple Silicon), uv, and the Xcode Command Line Tools. Folder
