@@ -28,12 +28,16 @@ runs in (Terminal, Ghostty, the Claude app...), then quit and reopen it.
   favorite, album). Read-only also rules out `osxphotos query --add-to-album` and osxphotos
   `import`, `batch-edit`, `timewarp`, `push-exif`, `sync`, `add-locations`.
 - **Never open the live `Photos.sqlite`**, not even read-only: SQLite writes its `-shm` file. Query
-  an APFS clone made by `sh $S/snapshot.sh <dir>` (instant, free). Never write inside the
+  the shared snapshot instead: `sh $S/snapshot.sh` prints its path. Never write inside the
   `.photoslibrary`.
+- **One snapshot for every job.** Don't `cp` the database or keep a copy per project: `cp -c` is only
+  free on the library's own disk, and elsewhere it quietly makes a full copy (4 GB for 100k photos).
+  Run `snapshot.sh` again for current data; it re-clones only if Photos changed something. For a
+  before/after comparison, `snapshot.sh --pin <dir>` freezes one; delete it after.
 - **Downloading originals from iCloud is fine.** With "Optimize Mac Storage" most originals are
   only in iCloud (in one ~100k-item library, 1.4% were on disk), but every item has a local preview.
   Previews are fine for contact sheets and yes/no calls, too small for reading text or faces; get
-  the original with `photokit download` (~1.7 s each).
+  the original with `photokit.sh download`.
 - **Photos are private.** Work in the session scratchpad or a gitignored folder, never commit
   them, and don't publish someone's photos (a web page, a PR, an upload) unless they ask. Strip
   EXIF (GPS!) from anything that leaves the machine: re-saving through Pillow does.
@@ -43,15 +47,16 @@ runs in (Terminal, Ghostty, the Claude app...), then quit and reopen it.
 | Need | Use | Speed |
 |---|---|---|
 | Counts, dates, albums, people, trashed/hidden, GPS boxes, Apple's scores | `sqlite3` on the snapshot (`reference.md` has the queries) | instant |
+| **Words Photos already knows**: text in the picture, labels, places and venues, people, events, captions, file names | `photo_text.py search "..."` (below) | 3-6 s |
 | What's in the picture ("a red torii gate"), more like these, near-duplicates | `photo_index.sh search` / `like` / `query` (below) | ~15 s per call |
 | Apple's own labels, AI caption, place names, named people, aesthetic score | `photo_meta.py` once → grep the JSONL | 30 s + ms/item |
-| Place, label, text-in-photo, GPS radius from a resident process | optional `apple-photos` MCP (`setup.sh --mcp`). **Always pass `library`** | 30-40 s first call, then <1 s |
+| GPS radius, one photo's full metadata, from a resident process | optional `apple-photos` MCP (`setup.sh --mcp`). **Always pass `library`** | 30-40 s first call, then <1 s |
 | The same filters from a shell, JSON metadata | `uvx --from osxphotos osxphotos query --library "$HOME/Pictures/Photos Library.photoslibrary" --mute ... --json` | ~30 s per call |
 | Many osxphotos lookups | one script: `uv run --no-project --with osxphotos`, `osxphotos.PhotosDB(dbfile=LIB)` loaded once | 30 s once |
 | Look at photos | ids → `uuid_sheets.sh` → read the sheets | seconds |
-| Full-resolution files | `photokit download` (reuses a file already on disk) | ~1.7 s each from iCloud |
+| Full-resolution files | `photokit.sh download` (reuses files already there) | ~1.7 s each from iCloud, 4 at a time |
 | A plain folder of images, not Apple Photos | `sheets.py DIR`, and `photo_index.sh build DIR` | |
-| Change the library | `import.py`, `set_dates.py`, `set_flags.swift` (below) | |
+| Change the library | `photokit.sh import`/`flags`, `import.py`, `set_dates.py` (below) | |
 
 **Always give osxphotos and the MCP the library path** (`--library` / `"library"` /
 `PhotosDB(dbfile=...)`). Without it they look up the "last opened library" in Photos' preferences
@@ -74,16 +79,32 @@ snapshot also works, but then labels are missing and file paths are wrong.
 - No detected face: `not exists (select 1 from ZDETECTEDFACE f where f.ZASSETFORFACE = a.Z_PK)`.
   It misses distant crowds and backs of heads, so still look before publishing anything.
 
+## Search by words
+
+```bash
+python3 -I $S/photo_text.py search "receipt home depot" --mine --from 2024-01-01
+python3 -I $S/photo_text.py search "lisbon" --in place --photos --ids | sh $S/uuid_sheets.sh <scratch>/hits
+```
+
+Use it first for *where*, *who*, *what kind of thing* and *what it says*; use the picture index for *what
+it looks like*. They combine: write `--ids` output to a file and pass it to the picture search as
+`--within`. Three limits to say out loud when they matter:
+
+- Photos reads text in pictures only on the Mac it's running on, and gets through a small share of a big
+  library. No hit for text does **not** mean no such photo.
+- New photos get words when the Mac is idle, sometimes weeks later on a busy one. The search says how many are waiting.
+- `photo_text.py build` refreshes it; the nightly index job does that.
+
 ## Looking at photos
 
-1. `sh $S/snapshot.sh <scratch>/db`
+1. `sh $S/snapshot.sh` prints the snapshot's path, `<snap>` below.
 2. Pipe the id query straight into the sheet builder. Never print id lists into the conversation:
    ```bash
-   sqlite3 <scratch>/db/Photos.sqlite "select ZUUID from ZASSET where ZTRASHEDSTATE=0 and ZKIND=0 and datetime(ZDATECREATED+978307200,'unixepoch','localtime') >= '2024-10-31' and datetime(ZDATECREATED+978307200,'unixepoch','localtime') < '2024-11-01'" | sh $S/uuid_sheets.sh <scratch>/sheets
+   sqlite3 <snap> "select ZUUID from ZASSET where ZTRASHEDSTATE=0 and ZKIND=0 and datetime(ZDATECREATED+978307200,'unixepoch','localtime') >= '2024-10-31' and datetime(ZDATECREATED+978307200,'unixepoch','localtime') < '2024-11-01'" | sh $S/uuid_sheets.sh <scratch>/sheets
    ```
 
 That writes 6×5 grids of 236 px tiles labeled `0001`, `0002`… (ids are global, not per sheet, so
-two sheets' tiles can't be confused), a `manifest.json` (id → file, plus anything skipped and why)
+two sheets' tiles can't be confused), a `manifest.json` (`{"tiles": [{"id": "0001", "sheet": 1, "file": "/…/UUID….jpeg"}, …], "skipped": […]}`)
 and `missing.txt`. It uses the original when it's on disk, else the largest local preview, and
 looks in shared-album and Messages folders too. Report a non-empty `missing.txt`: photos never drop
 out silently. For a folder: `uv run --no-project --with pillow python -I $S/sheets.py OUT DIR`
@@ -132,8 +153,7 @@ query for "a vending machine" also returns convenience-store fridges and ticket 
   AI caption, place name, named people and aesthetic score. It's strong on *where* and *who*
   (place names like "… Shrine"), weak on *what it looks like* (captions are generic: "a group of
   people standing in front of a building"). Grep it, then union or intersect with an index search.
-  Its OCR field (`text`) came back empty on macOS 26 in testing; for text in photos use the MCP's
-  text search or download the original and read it yourself.
+  For text in photos use `photo_text.py`, or download the original and read it yourself.
 - **Near-duplicates:** `like` with one example and read the scores; ≥ 0.95 pairs are retakes.
   Never de-duplicate by name+size (copies get renamed and re-encoded).
 - **Changing the model** (`PHOTO_INDEX_MODEL`, any SigLIP/SigLIP 2 checkpoint): the index records
@@ -151,16 +171,26 @@ rewrites the job but keeps the launcher, because rebuilding it loses the grant.
 
 ## PhotoKit helper
 
-Compile once per session: `swiftc -O $S/photokit.swift -o <scratch>/photokit`. Its first run asks
-for Photos access in a macOS dialog that the person at the Mac must allow.
-`<scratch>/photokit download OUT_DIR < uuids.txt` takes bare UUIDs, allows iCloud, prints each path,
-and reports failures on stderr. Messages (Shared with You) items are invisible to PhotoKit and
-osxphotos alike: their preview is all there is.
+`sh $S/photokit.sh <command>` builds a small app, Photo Skill Helper, once, and launches it. macOS gives
+the Photos permission to whatever *started* a program, so a shell under ssh, a terminal multiplexer or
+launchd is refused without a dialog; the app holds the permission itself, and every session can use it
+after one click. Never compile or run `photokit.swift` directly.
 
-- `import ALBUM FILE...` skips Photos.app scripting entirely (no per-launch ceiling, no error dialog
-  to get stuck behind) and prints `file<TAB>localIdentifier`; log that. Lightly tested: for
-  thousands of files do a few hundred first and check them against a fresh snapshot.
-- `date` is untested; use `set_dates.py` until it has been run.
+| Command | Does |
+|---|---|
+| `status` | Prints the permission: `authorized` is good to go |
+| `allow` | Shows the dialog and waits 30 min for someone to click Allow Full Access on the Mac's screen |
+| `download OUT_DIR < uuids.txt` | Originals, from iCloud if needed. Prints each path; failures go to stderr and exit 1 |
+| `live OUT_DIR < uuids.txt` | Motion half of Live Photos as `<uuid>_live.mov` (1.4-3 s, often with a rotation flag). Others are reported `NOT LIVE`. Live Photos are `ZKIND = 0`, `ZKINDSUBTYPE = 2` |
+| `import ALBUM FILE...` | Imports without Photos.app scripting: no per-launch ceiling or error dialog. Prints `file<TAB>localIdentifier`; keep that. Verified on 2 files only, so for thousands do a few hundred first |
+| `flags` | Hidden/Favorite, below |
+| `date` | Untested; use `set_dates.py` |
+
+Exit 3 means no permission: check `status`. If it isn't `authorized`, run `allow` and ask the person to
+click Allow on the Mac's screen (or, if it says `denied`, to turn it on in System Settings → Privacy &
+Security → Photos); previews still work meanwhile. `build` recompiles after a change to
+`photokit.swift`, and needs a new Allow. Messages (Shared with You) items are invisible to PhotoKit and
+osxphotos alike: their preview is all there is.
 
 ## Changing the library (only when asked)
 
@@ -170,7 +200,7 @@ osxphotos alike: their preview is all there is.
    50 files per call, restarts Photos every 1,500, stops at the first short batch, resumable from
    LOG. If it stops, Photos has an error dialog open: ask the person to close it, then re-run.
 3. Dates for files with none embedded: `python3 -I $S/set_dates.py < id<TAB>YYYY-MM-DD HH:MM:SS`.
-4. Hidden/Favorite (AppleScript can't hide): `swift $S/set_flags.swift < id<TAB>hide<TAB>fav`. A
+4. Hidden/Favorite (AppleScript can't hide): `sh $S/photokit.sh flags < id<TAB>hide<TAB>fav`. A
    hidden asset vanishes from fetches, so "still visible: 0" means it worked.
 5. Verify against a **fresh** snapshot: every logged id present, none trashed, album counts right.
 
@@ -179,7 +209,7 @@ osxphotos alike: their preview is all there is.
 For a slideshow, montage or any video made from photos, use the `video-skill` skill
 ([github.com/kylefritz/video-skill](https://github.com/kylefritz/video-skill); if it isn't
 installed, offer to clone it into `~/.claude/skills/video-skill`). This skill's part: find and judge
-the shots, `photokit download` the originals (previews are too small for 1080p), re-save them
+the shots, `photokit.sh download` the originals (previews are too small for 1080p), re-save them
 without EXIF, and look at each one at full size for people before it goes in a film. video-skill
 reads video the same way this skill reads photos, so its frame sheets work with `check_verdicts.py`.
 
@@ -192,6 +222,8 @@ reads video the same way this skill reads photos, so its frame sheets work with 
   `Orientation` tag (lossless).
 - Face coordinates in Photos have their origin bottom-left: `y = (1 - center_y) * height`.
 - Opening a Dropbox or iCloud Drive placeholder blocks forever. Check `st_blocks > 0` first.
-- A stale `-wal` next to a fresh `Photos.sqlite` gets replayed over it; `snapshot.sh` clears the
-  old files first for that reason.
+- Photos commits through its `-wal`, so `Photos.sqlite` alone can look unchanged for days. The snapshot
+  folds the `-wal` in and checks both for changes.
+- osxphotos: only `query` takes `--mute` (`export` and `info` reject it), and `export` needs a
+  destination folder that already exists.
 - `/private/tmp` scratchpads are wiped between sessions; keep long-running work in a project folder.

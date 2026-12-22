@@ -12,9 +12,9 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 LIB="$HOME/Pictures/Photos Library.photoslibrary"
-MCP_VERSION=2.1.23
-MCP_INDEX_SHA=e3968b719089782b826260f3a27fb22c270e85a85d7fd69f0431af21d3bcec1d
-MCP_REQS_SHA=d07aac0a40531deca3954440cf537ea8db0143e76c6287697116c1ef8a6dd2c1
+MCP_VERSION=2.2.5
+MCP_INDEX_SHA=3b4a3f912c3db8f376f21a687e30a4924728c80a88f611b0ce124479bd11aa92
+MCP_REQS_SHA=649201f1c949ae7c9cc1bf6ac9311ff43dc17c9463f5ff21f49c998184fe7ed9
 want_mcp=; want_index=
 for a in "$@"; do
   case "$a" in --mcp) want_mcp=1 ;; --index) want_index=1 ;; *) echo "unknown option $a" >&2; exit 2 ;; esac
@@ -52,14 +52,18 @@ else
 fi
 
 # Full Disk Access: the snapshot is a copy of Photos' database, which macOS guards.
-tmp=$(mktemp -d)
-if [ -d "$LIB" ] && sh "$HERE/snapshot.sh" "$tmp/db" "$LIB" >/dev/null 2>&1 && [ -s "$tmp/db/Photos.sqlite" ]; then
-  n=$(sqlite3 "$tmp/db/Photos.sqlite" "select count(*) from ZASSET where ZTRASHEDSTATE=0" 2>/dev/null || echo "?")
+if [ -d "$LIB" ] && snap=$(sh "$HERE/snapshot.sh" "" "$LIB" 2>/dev/null); then
+  n=$(sqlite3 "$snap" "select count(*) from ZASSET where ZTRASHEDSTATE=0" 2>/dev/null || echo "?")
   ok "Full Disk Access: snapshot works ($n items in the library)"
+  python3 -I "$HERE/photo_text.py" status >/dev/null 2>&1 && ok "word search index" \
+    || echo "skip  word search index not built (a few minutes, once: python3 -I photo_text.py build)"
 else
   todo "Full Disk Access: System Settings > Privacy & Security > Full Disk Access, turn on the app running Claude (Claude, Terminal, Ghostty...), then quit and reopen it"
 fi
-rm -rf "$tmp"
+case "$(sh "$HERE/photokit.sh" status 2>/dev/null)" in
+  authorized) ok "Photos permission (Photo Skill Helper)" ;;
+  *) echo "skip  Photos permission, needed for full-size originals: run photokit.sh allow, then click Allow on this Mac's screen" ;;
+esac
 
 # Warm uv's cache so the first real query doesn't spend a minute downloading.
 if command -v uv >/dev/null 2>&1; then

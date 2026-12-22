@@ -1,25 +1,51 @@
-// PhotoKit helper: download originals (from iCloud if needed), import files, set dates. Imports and dates WRITE.
-// Build once: swiftc -O photokit.swift -o <scratch>/photokit   (runs as the terminal app, which needs Photos access)
+// PhotoKit helper: download originals (from iCloud if needed), import files, set dates and flags.
+// import, date and flags WRITE to the library. Don't run this directly: use photokit.sh, which builds
+// it into a small app and launches that, so the Photos permission belongs to the app and not to
+// whatever terminal, ssh session or daemon happened to start the shell.
 //
-//   photokit download OUT_DIR < uuids.txt             original of each asset into OUT_DIR (iCloud download allowed)
-//   photokit import ALBUM FILE... (or paths on stdin)  prints file \t localIdentifier per imported file
-//   photokit date < id_dates.tsv                       lines: UUID-or-localIdentifier \t YYYY-MM-DDTHH:MM:SS (local)
+//   download OUT_DIR < uuids.txt              original of each asset into OUT_DIR (iCloud download allowed)
+//   live OUT_DIR < uuids.txt                  motion half of each Live Photo, as <uuid>_live.mov
+//   import ALBUM FILE... (or paths on stdin)  prints file \t localIdentifier per imported file
+//   date < id_dates.tsv                       lines: UUID-or-localIdentifier \t YYYY-MM-DDTHH:MM:SS (local)
+//   flags < flags.tsv                         lines: UUID-or-localIdentifier \t hide(0/1) \t favorite(0/1)
+//   allow                                     asks for the Photos permission and waits for the click
+//   status                                    prints the Photos permission without asking for it
 //
 // Unlike AppleScript this never drives Photos.app, so there is no per-launch import ceiling and no error dialog to
 // get stuck behind. Assets are addressed by bare UUID (as in Photos.sqlite / osxphotos) or full localIdentifier.
+// Exit codes: 1 something failed, 2 usage, 3 no Photos permission.
 import Foundation
 import Photos
 import UniformTypeIdentifiers
 
-func fail(_ msg: String) -> Never { FileHandle.standardError.write((msg + "\n").data(using: .utf8)!); exit(1) }
 func err(_ msg: String) { FileHandle.standardError.write((msg + "\n").data(using: .utf8)!) }
 
-func authorize() {
+// photokit.sh launches this with `open`, which can't pass back an exit status, so it goes in a file.
+func quit(_ code: Int32) -> Never {
+    if let f = ProcessInfo.processInfo.environment["PHOTOKIT_EXIT_FILE"] {
+        try? "\(code)\n".write(toFile: f, atomically: true, encoding: .utf8)
+    }
+    exit(code)
+}
+func fail(_ msg: String, _ code: Int32 = 1) -> Never { err(msg); quit(code) }
+
+func permission() -> String {
+    switch PHPhotoLibrary.authorizationStatus(for: .readWrite) {
+    case .authorized: return "authorized"
+    case .limited: return "limited"
+    case .denied: return "denied"
+    case .restricted: return "restricted"
+    default: return "not asked yet"
+    }
+}
+
+func authorize(minutes: Int = 2) {
+    if permission() == "not asked yet" { err("Waiting up to \(minutes) minutes for someone to click Allow in the Photos dialog on this Mac's screen") }
     let sem = DispatchSemaphore(value: 0)
     PHPhotoLibrary.requestAuthorization(for: .readWrite) { _ in sem.signal() }
-    sem.wait()
-    guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else {
-        fail("No Photos access: allow the terminal app in System Settings → Privacy & Security → Photos")
+    _ = sem.wait(timeout: .now() + .seconds(minutes * 60))
+    guard permission() == "authorized" else {
+        fail("No Photos access (\(permission())): turn on Full Access for Photo Skill Helper in System Settings → Privacy & Security → Photos", 3)
     }
 }
 
@@ -40,31 +66,54 @@ func fetch(_ ids: [String]) -> [String: PHAsset] {
     return found
 }
 
-func download(_ outDir: String) {
+// Writes one resource per asset, a few at a time, since nearly all the time is waiting on iCloud.
+// Each goes to a .part file first, so an interrupted download is never mistaken for a finished one.
+func save(_ outDir: String, _ name: (String, PHAssetResource) -> String, _ skipped: String, _ pick: ([PHAssetResource]) -> PHAssetResource?) {
     let ids = stdinLines()
     let assets = fetch(ids)
     let out = URL(fileURLWithPath: outDir)
-    try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+    let fm = FileManager.default
+    try? fm.createDirectory(at: out, withIntermediateDirectories: true)
     let opts = PHAssetResourceRequestOptions()
     opts.isNetworkAccessAllowed = true
-    var ok = 0, failed = 0
-    for id in ids {
-        guard let asset = assets[localID(id)] else { err("NOT FOUND \(id)"); failed += 1; continue }
-        let resources = PHAssetResource.assetResources(for: asset)
-        // the unedited original: .photo for stills, .video for movies
-        guard let res = resources.first(where: { $0.type == .photo }) ?? resources.first(where: { $0.type == .video }) else {
-            err("NO ORIGINAL \(id)"); failed += 1; continue
-        }
-        let uuid = String(asset.localIdentifier.split(separator: "/")[0])
-        let dest = out.appendingPathComponent("\(uuid).\((res.originalFilename as NSString).pathExtension.lowercased())")
-        if FileManager.default.fileExists(atPath: dest.path) { print(dest.path); ok += 1; continue }
-        let sem = DispatchSemaphore(value: 0)
-        var error: Error?
-        PHAssetResourceManager.default().writeData(for: res, toFile: dest, options: opts) { e in error = e; sem.signal() }
-        sem.wait()
-        if let error { err("FAILED \(id): \(error.localizedDescription)"); failed += 1 } else { print(dest.path); ok += 1 }
+    var ok = 0, failed = 0, none = 0
+    let lock = NSLock(), slots = DispatchSemaphore(value: 4), all = DispatchGroup()
+    func report(_ path: String?, _ id: String, _ why: String) {
+        lock.lock(); defer { lock.unlock() }
+        if let path { print(path); fflush(stdout); ok += 1 } else { err("\(why) \(id)"); failed += 1 }
     }
-    err("downloaded \(ok), failed \(failed)")
+    for id in ids {
+        guard let asset = assets[localID(id)] else { report(nil, id, "NOT FOUND"); continue }
+        guard let res = pick(PHAssetResource.assetResources(for: asset)) else {
+            lock.lock(); err("\(skipped) \(id)"); none += 1; lock.unlock(); continue
+        }
+        let dest = out.appendingPathComponent(name(String(asset.localIdentifier.split(separator: "/")[0]), res))
+        if fm.fileExists(atPath: dest.path) { report(dest.path, id, ""); continue }
+        let part = dest.appendingPathExtension("part")
+        try? fm.removeItem(at: part)
+        slots.wait(); all.enter()
+        PHAssetResourceManager.default().writeData(for: res, toFile: part, options: opts) { e in
+            var why = e?.localizedDescription
+            if e == nil { do { try fm.moveItem(at: part, to: dest) } catch { why = error.localizedDescription } }
+            if why != nil { try? fm.removeItem(at: part) }
+            report(why == nil ? dest.path : nil, id, "FAILED (\(why ?? ""))")
+            slots.signal(); all.leave()
+        }
+    }
+    all.wait()
+    err("downloaded \(ok), \(skipped.lowercased()) \(none), failed \(failed)")
+    if failed > 0 { quit(1) }
+}
+
+// The unedited original: .photo for stills, .video for movies.
+func download(_ outDir: String) {
+    save(outDir, { "\($0).\(($1.originalFilename as NSString).pathExtension.lowercased())" }, "NO ORIGINAL") { r in
+        r.first { $0.type == .photo } ?? r.first { $0.type == .video }
+    }
+}
+
+func downloadLive(_ outDir: String) {
+    save(outDir, { uuid, _ in "\(uuid)_live.mov" }, "NOT LIVE") { r in r.first { $0.type == .pairedVideo } }
 }
 
 func album(named title: String) -> PHAssetCollection {
@@ -125,12 +174,45 @@ func setDates() {
     err("dates set on \(assets.count) of \(want.count); \(wrong) not matching after the change")
 }
 
+func setFlags() {
+    var want: [String: (hide: Bool, star: Bool)] = [:]
+    for line in stdinLines() {
+        let f = line.split(separator: "\t").map(String.init)
+        guard f.count == 3 else { fail("bad line: \(line)") }
+        want[localID(f[0])] = (f[1] == "1", f[2] == "1")
+    }
+    let assets = fetch(Array(want.keys))
+    do {
+        try PHPhotoLibrary.shared().performChangesAndWait {
+            for (id, a) in assets {
+                let req = PHAssetChangeRequest(for: a)
+                if want[id]!.hide { req.isHidden = true }
+                if want[id]!.star { req.isFavorite = true }
+            }
+        }
+    } catch { fail("change failed: \(error.localizedDescription)") }
+    // A hidden asset drops out of a by-id fetch, so "still visible 0" means it worked.
+    let hide = want.filter { $0.value.hide }.map(\.key), star = want.filter { $0.value.star }.map(\.key)
+    let visible = fetch(hide).count, faved = fetch(star).values.filter(\.isFavorite).count
+    print("found \(assets.count) of \(want.count); to hide \(hide.count), still visible \(visible); to favorite \(star.count), favorite \(faved)")
+}
+
+let usage = "usage: photokit.sh download OUT_DIR | live OUT_DIR | import ALBUM [FILE...] | date | flags | allow | status"
 let args = Array(CommandLine.arguments.dropFirst())
-guard let cmd = args.first else { fail("usage: photokit download OUT_DIR | import ALBUM [FILE...] | date") }
+guard let cmd = args.first else { fail(usage, 2) }
+if let f = ProcessInfo.processInfo.environment["PHOTOKIT_EXIT_FILE"] {
+    try? "\(getpid())\n".write(toFile: f + ".pid", atomically: true, encoding: .utf8)
+}
+if cmd == "status" { print(permission()); quit(0) }
+if cmd == "allow" { authorize(minutes: 30); print(permission()); quit(0) }
+guard ["download", "live", "import", "date", "flags"].contains(cmd) else { fail(usage, 2) }
 authorize()
 switch cmd {
 case "download" where args.count == 2: download(args[1])
+case "live" where args.count == 2: downloadLive(args[1])
 case "import" where args.count >= 2: importFiles(args[1], Array(args.dropFirst(2)))
 case "date": setDates()
-default: fail("usage: photokit download OUT_DIR | import ALBUM [FILE...] | date")
+case "flags": setFlags()
+default: fail(usage, 2)
 }
+quit(0)
