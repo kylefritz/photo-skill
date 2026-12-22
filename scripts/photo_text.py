@@ -1,4 +1,4 @@
-"""Instant search over what Photos already knows in words: text in the picture, Apple's labels, places
+"""Fast search over what Photos already knows in words: text in the picture, Apple's labels, places
 and venues, events, people, albums, titles, captions and file names. osxphotos and the MCP take 30-50 s
 to answer the same questions because they load the whole library; this copies the words out of Photos'
 own search database once a night into a small full-text index. Standard library only.
@@ -174,7 +174,7 @@ def search(a):
         newest = con.execute("select max(date) from photo where shared = 0").fetchone()[0]
         late = sqlite3.connect(f"file:{a.alive}?mode=ro", uri=True).execute(
             """select count(*) from ZASSET where ZTRASHEDSTATE = 0 and ZSAVEDASSETTYPE in (3, 6)
-               and strftime('%Y-%m-%d %H:%M', ZDATECREATED+978307200, 'unixepoch', 'localtime') > ?""", (newest,)).fetchone()[0]
+               and ZDATECREATED >= strftime('%s', ?, 'utc') + 60 - 978307200""", (newest,)).fetchone()[0]
         if late:
             print(f"note: {late} photos after {newest} have no words yet; find those by date or with photo_index", file=sys.stderr)
     log("text_search", t, hits=len(hits))

@@ -47,7 +47,7 @@ runs in (Terminal, Ghostty, the Claude app...), then quit and reopen it.
 | Need | Use | Speed |
 |---|---|---|
 | Counts, dates, albums, people, trashed/hidden, GPS boxes, Apple's scores | `sqlite3` on the snapshot (`reference.md` has the queries) | instant |
-| **Words Photos already knows**: text in the picture, labels, places and venues, people, events, captions, file names | `photo_text.py search "..."` (below) | 1-3 s |
+| **Words Photos already knows**: text in the picture, labels, places and venues, people, events, captions, file names | `photo_text.py search "..."` (below) | 3-6 s |
 | What's in the picture ("a red torii gate"), more like these, near-duplicates | `photo_index.sh search` / `like` / `query` (below) | ~15 s per call |
 | Apple's own labels, AI caption, place names, named people, aesthetic score | `photo_meta.py` once → grep the JSONL | 30 s + ms/item |
 | GPS radius, one photo's full metadata, from a resident process | optional `apple-photos` MCP (`setup.sh --mcp`). **Always pass `library`** | 30-40 s first call, then <1 s |

@@ -152,7 +152,7 @@ unless you do, nothing is logged. It's how the skill's author finds what to fix.
 | `SKILL.md` | the instructions Claude follows |
 | `reference.md` | Photos.sqlite schema notes and queries, osxphotos, PhotoKit |
 | `scripts/snapshot.sh` | one shared, self-refreshing APFS clone of the Photos database to query safely |
-| `scripts/photo_text.py` | instant search over the words Photos already has: text in pictures, labels, places, people |
+| `scripts/photo_text.py` | fast search over the words Photos already has: text in pictures, labels, places, people |
 | `scripts/uuid_sheets.sh`, `local_files.py`, `sheets.py` | ids → best local file → labeled contact sheets + manifest |
 | `scripts/check_verdicts.py` | verifies a model pass covered every tile exactly once |
 | `scripts/photo_index.sh`, `index_build.py`, `index_search.py`, `index_runner.c` | the embedding index, search, and nightly job |
