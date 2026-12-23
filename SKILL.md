@@ -171,7 +171,7 @@ rewrites the job but keeps the launcher, because rebuilding it loses the grant.
 
 ## PhotoKit helper
 
-`sh $S/photokit.sh <command>` builds a small app, Photo Skill Helper, once, and launches it. macOS gives
+`sh $S/photokit.sh <command>` installs a small signed app, Photo Skill Helper, once, and launches it. macOS gives
 the Photos permission to whatever *started* a program, so a shell under ssh, a terminal multiplexer or
 launchd is refused without a dialog; the app holds the permission itself, and every session can use it
 after one click. Never compile or run `photokit.swift` directly.
@@ -190,10 +190,10 @@ after one click. Never compile or run `photokit.swift` directly.
 Before you ask for a click, run `status` in the same turn, and ask only if it isn't `authorized`; a note or
 summary saying one is needed may be out of date. Exit 3 means no permission: run `doctor`, then `allow`, and ask the person to
 click Allow on the Mac's screen (or, if it says `denied`, to turn it on in System Settings → Privacy &
-Security → Photos); previews still work meanwhile. `build` recompiles after a change to
-`photokit.swift`. Signed ad hoc, the default, a changed build loses the permission, so it refuses unless
-you pass `--ask-again`. With `rcodesign` and a Developer ID (`PHOTO_HELPER_P12=file.p12`, password in
-`file.p12.pass`), rebuilds keep it. Messages (Shared with You) items are invisible to PhotoKit and
+Security → Photos); previews still work meanwhile. `build` updates the installed app. It
+uses the signed copy in `helper/`, whose updates keep the permission, or compiles one if `photokit.swift` was
+changed. A compiled copy is signed ad hoc and loses the permission at each change, so `build` refuses to
+replace a working helper that way unless you pass `--ask-again`. Messages (Shared with You) items are invisible to PhotoKit and
 osxphotos alike: their preview is all there is.
 
 ## Changing the library (only when asked)
