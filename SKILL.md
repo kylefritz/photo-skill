@@ -179,17 +179,21 @@ after one click. Never compile or run `photokit.swift` directly.
 | Command | Does |
 |---|---|
 | `status` | Prints the permission: `authorized` is good to go |
-| `allow` | Shows the dialog and waits 30 min for someone to click Allow Full Access on the Mac's screen |
+| `doctor [UUID]` | Checks each step in turn and names the one that fails; with a UUID, also a real download |
+| `allow` | Shows the dialog and waits 30 min for someone to click Allow Full Access on the Mac's screen. If access is already on, it says so and asks nothing |
 | `download OUT_DIR < uuids.txt` | Originals, from iCloud if needed. Prints each path; failures go to stderr and exit 1 |
 | `live OUT_DIR < uuids.txt` | Motion half of Live Photos as `<uuid>_live.mov` (1.4-3 s, often with a rotation flag). Others are reported `NOT LIVE`. Live Photos are `ZKIND = 0`, `ZKINDSUBTYPE = 2` |
 | `import ALBUM FILE...` | Imports without Photos.app scripting: no per-launch ceiling or error dialog. Prints `file<TAB>localIdentifier`; keep that. Verified on 2 files only, so for thousands do a few hundred first |
 | `flags` | Hidden/Favorite, below |
 | `date` | Untested; use `set_dates.py` |
 
-Exit 3 means no permission: check `status`. If it isn't `authorized`, run `allow` and ask the person to
+Before you ask for a click, run `status` in the same turn, and ask only if it isn't `authorized`; a note or
+summary saying one is needed may be out of date. Exit 3 means no permission: run `doctor`, then `allow`, and ask the person to
 click Allow on the Mac's screen (or, if it says `denied`, to turn it on in System Settings → Privacy &
 Security → Photos); previews still work meanwhile. `build` recompiles after a change to
-`photokit.swift`, and needs a new Allow. Messages (Shared with You) items are invisible to PhotoKit and
+`photokit.swift`. Signed ad hoc, the default, a changed build loses the permission, so it refuses unless
+you pass `--ask-again`. With `rcodesign` and a Developer ID (`PHOTO_HELPER_P12=file.p12`, password in
+`file.p12.pass`), rebuilds keep it. Messages (Shared with You) items are invisible to PhotoKit and
 osxphotos alike: their preview is all there is.
 
 ## Changing the library (only when asked)
