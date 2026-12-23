@@ -17,10 +17,40 @@ id; a script checks that every id got exactly one answer.
 ## First time on a Mac
 
 Run `sh $S/setup.sh` yourself (add `--mcp` for the optional MCP server, `--index` for the nightly
-index job). It checks uv, sqlite3, the Command Line Tools and the library, warms osxphotos and
-Pillow, and proves Full Disk Access by taking a snapshot. Full Disk Access is the one thing only a
-person can grant: System Settings → Privacy & Security → Full Disk Access → turn on the app Claude
-runs in (Terminal, Ghostty, the Claude app...), then quit and reopen it.
+index job). It checks the tools, warms osxphotos and Pillow, and reports the permissions. It shows no dialogs.
+
+### Permissions: walk the person through them
+
+macOS makes a person grant these; you can't, and a missing one looks like a broken script. Ask for one
+only when the task needs it, one at a time.
+
+| Permission | Needed for | What the person does |
+|---|---|---|
+| **Full Disk Access** for the app Claude runs in | Everything: search, counts, contact sheets | Turns the app on in System Settings, then quits and reopens it. This ends your session, so first tell them how to resume: the folder to `cd` to, then `claude --continue` |
+| **Photos** for Photo Skill Helper | Full-size originals, `photokit.sh import` and `flags` | Clicks Allow Full Access in one dialog |
+| **Automation** (control Photos) for the app Claude runs in | `import.py`, `set_dates.py`, exporting through the Photos app | Clicks OK in a dialog, at the first use. Over ssh or from a background service it can fail with error -1743 and no dialog |
+| **Full Disk Access** for `photo-index-runner` | Only the nightly index job | Turns it on when `setup.sh --index` opens the page |
+
+For each one:
+
+1. **Check:** `sh $S/setup.sh --permissions` prints what is on right now and what started this session. It
+   shows no dialog. Go by this, not by a note or an earlier answer. If it's on, don't ask.
+2. **Explain before anything appears:** what they'll see, what to click, what it's for, and that they can
+   turn it off later in System Settings → Privacy & Security. Ask whether they're at the Mac: dialogs show
+   only on its own screen, on their account's desktop.
+3. **Open it for them** once they're ready:
+   - Full Disk Access: `open "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"`
+   - Photos: `sh $S/photokit.sh allow`, **in the background**: it waits up to 30 minutes, and the
+     dialog closes if the command is stopped.
+4. **Check again** with step 1, then carry on with what they asked for. For Photos, `photokit.sh doctor`
+   names the step that fails.
+
+Say it like this: "To search your photos I need to read your library, and macOS only lets you switch that
+on. I'll open the page: turn on **Ghostty**, then quit it (Cmd-Q) and reopen it, and run
+`cd ~/trips && claude --continue`. I only read; nothing in your library changes unless you ask."
+
+If they say no to Photos, previews still work for search and contact sheets. Without Full Disk Access
+only plain folders of images work.
 
 ## Rules
 
