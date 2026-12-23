@@ -158,9 +158,17 @@ unless you do, nothing is logged. It's how the skill's author finds what to fix.
 | `scripts/photo_index.sh`, `index_build.py`, `index_search.py`, `index_runner.c` | the embedding index, search, and nightly job |
 | `scripts/photo_meta.py` | Apple's labels, captions, places and people as JSONL |
 | `scripts/photokit.sh`, `photokit.swift` | a small app that holds the Photos permission: download originals from iCloud, import files, set Hidden/Favorite |
+| `helper/`, `scripts/package-helper.sh` | that app ready-made, signed with a Developer ID and notarized by Apple; the maintainer's script that makes it |
 | `scripts/event.sh`, `test_*` | optional local usage log (below); tests that need no Photos library |
 | `scripts/import.py`, `set_dates.py` | write operations, only on request |
 | `scripts/setup.sh` | checks and installs prerequisites; `--mcp` adds the optional [apple-photos-mcp](https://www.npmjs.com/package/apple-photos-mcp) server (pinned, hash-checked) |
+
+**About the helper app.** `photokit.sh` installs the signed copy from `helper/` only if it was built from
+the `photokit.swift` in this repo and its signature checks out. To compile your own instead, run
+`PHOTO_HELPER_COMPILE=1 sh scripts/photokit.sh build`. Once you click Allow Full Access, any program
+running under your account can launch the helper and use its access, which includes importing photos,
+changing dates, and marking photos hidden or favorite. To take that back, turn it off in System Settings →
+Privacy & Security → Photos.
 
 Requires macOS (tested on macOS 26, Apple Silicon), uv, and the Xcode Command Line Tools. Folder
 indexing and contact sheets also work for plain image folders on any Mac.

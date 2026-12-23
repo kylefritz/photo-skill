@@ -31,12 +31,27 @@ P12=${PHOTO_HELPER_P12:-"$HOME/.appstoreconnect/private_keys/developer-id.p12"}
 # A Developer ID: the certificate and bundle id, so it outlives rebuilds.
 requirement() { codesign -d -r- "$1" 2>/dev/null | sed -n 's/^\(# \)*designated => //p'; }
 
+# helper/ holds a copy signed with the author's Developer ID and notarized by Apple (package-helper.sh
+# makes it), so nobody needs a compiler and updates keep the permission. Used only if it was built from
+# this photokit.swift and its signature checks out. PHOTO_HELPER_COMPILE=1 compiles your own instead.
+ZIP=${PHOTO_HELPER_ZIP:-"$HERE/../helper/photo-skill-helper.zip"}
+signed_copy() {
+  [ -z "${PHOTO_HELPER_COMPILE:-}${PHOTO_HELPER_SIGN:-}" ] && [ "$ID" = co.kylefritz.photo-skill-helper ] || return 1
+  [ -f "$ZIP" ] && [ "$sum" = "$(cat "$(dirname "$ZIP")/source.sha256" 2>/dev/null)" ] || return 1
+  mkdir "$1/zip" && ditto -x -k "$ZIP" "$1/zip" || return 1
+  codesign --verify --strict -R="identifier \"$ID\" and anchor apple generic and certificate leaf[subject.OU] = \"75W4LUJ7MW\"" \
+    "$1/zip/Photo Skill Helper.app" 2>/dev/null || { echo "note: the signed helper didn't pass its signature check; compiling instead" >&2; return 1; }
+  mv "$1/zip/Photo Skill Helper.app" "$N"
+}
+
 build() {
   old=; [ ! -d "$APP" ] || old=$(requirement "$APP")
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/photokit-build.XXXXXX")
   trap 'rm -rf "$tmp"' EXIT
   N="$tmp/$(basename "$APP")"; C="$N/Contents"
-  mkdir -p "$C/MacOS" "$DIR"
+  mkdir -p "$DIR"
+  if signed_copy "$tmp"; then :; else
+  mkdir -p "$C/MacOS"
   swiftc -O "$HERE/photokit.swift" -o "$C/MacOS/photokit"
   cat > "$C/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
@@ -53,6 +68,7 @@ P
     rcodesign sign --p12-file "$P12" --p12-password-file "$P12.pass" "$N" >"$tmp/log" 2>&1 || { cat "$tmp/log" >&2; exit 1; }
   else
     codesign --force --sign "${PHOTO_HELPER_SIGN:--}" "$N" 2>/dev/null
+  fi
   fi
   new=$(requirement "$N")
   if [ -d "$APP" ] && [ "$old" != "$new" ]; then

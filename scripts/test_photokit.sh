@@ -3,7 +3,7 @@
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-export PHOTO_HELPER_APP="$T/Stand In.app" SKILL_EVENTS_DIR="$T/events"
+export PHOTO_HELPER_ZIP=/none PHOTO_HELPER_APP="$T/Stand In.app" SKILL_EVENTS_DIR="$T/events"
 C="$PHOTO_HELPER_APP/Contents"; mkdir -p "$C/MacOS" "$T/events"
 shasum -a 256 < "$HERE/photokit.swift" | cut -d' ' -f1 > "$T/helper.sha256"
 cat > "$C/Info.plist" <<'P'
@@ -80,3 +80,17 @@ is "a chosen rebuild clears the old answer" "$(wc -l < "$T/tcc" | tr -d ' ')" 1
 rm "$T/tcc"
 bk >"$T/o" 2>&1 && rc=0 || rc=$?
 is "an identical rebuild keeps the permission" "$rc $(ls "$T/tcc" 2>/dev/null | wc -l | tr -d ' ')" "0 0"
+
+# The signed copy in helper/. Installed into a scratch folder and never launched.
+unset PHOTO_HELPER_ID
+Z=$(cd "$HERE/.." && pwd)/helper/photo-skill-helper.zip
+printf '#!/bin/sh\necho compiled >> "%s"\nexit 1\n' "$T/compiled" > "$B/swiftc"
+zk() { PATH="$B:$PATH" PHOTO_HELPER_ZIP="$1" PHOTO_HELPER_APP="$T/signed/Helper.app" sh "$HERE/photokit.sh" build; }
+is "the signed copy matches photokit.swift" "$(cat "$HERE/../helper/source.sha256")" "$(shasum -a 256 < "$HERE/photokit.swift" | cut -d' ' -f1)"
+zk "$Z" >"$T/o" 2>&1 && rc=0 || rc=$?
+is "the signed copy installs without a compiler" "$rc $(ls "$T/compiled" 2>/dev/null | wc -l | tr -d ' ') $(codesign -d -r- "$T/signed/Helper.app" 2>&1 | grep -c 75W4LUJ7MW)" "0 0 1"
+mkdir "$T/bad"; ditto -x -k "$Z" "$T/bad"; echo x >> "$T/bad/Photo Skill Helper.app/Contents/Info.plist"
+ditto -c -k --keepParent "$T/bad/Photo Skill Helper.app" "$T/bad.zip"; cp "$HERE/../helper/source.sha256" "$T/source.sha256"
+trash "$T/signed" 2>/dev/null || rm -rf "$T/signed"
+zk "$T/bad.zip" >"$T/o" 2>&1 && rc=0 || rc=$?
+is "an altered copy is not installed" "$rc $(ls -d "$T/signed/Helper.app" 2>/dev/null | wc -l | tr -d ' ') $(wc -l < "$T/compiled" | tr -d ' ')" "1 0 1"
