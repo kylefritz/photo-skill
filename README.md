@@ -34,9 +34,10 @@ ln -s ~/code/photo-skill ~/.claude/skills/photo-skill
 ```
 
 Then ask Claude to "set up the photo skill". It runs `scripts/setup.sh`, which checks
-[uv](https://docs.astral.sh/uv/), sqlite3 and the Xcode Command Line Tools, and proves it can read
-the library. The one step only you can do is macOS **Full Disk Access** for the app Claude runs in
-(System Settings → Privacy & Security → Full Disk Access). After that, just ask for things:
+[uv](https://docs.astral.sh/uv/) and sqlite3, and whether it can read the library. Only you can grant macOS
+permissions, so Claude walks you through them: **Full Disk Access** for the app Claude runs in, to read the
+library, and later one **Allow Full Access** click the first time you want a full-size original. Then just
+ask for things:
 
 - "find the photos from my trip to Lisbon with the tiled buildings"
 - "how many photos did I take in 2019, and where was I on June 3rd?"
@@ -161,7 +162,7 @@ unless you do, nothing is logged. It's how the skill's author finds what to fix.
 | `helper/`, `scripts/package-helper.sh` | that app ready-made, signed with a Developer ID and notarized by Apple; the maintainer's script that makes it |
 | `scripts/event.sh`, `test_*` | optional local usage log (below); tests that need no Photos library |
 | `scripts/import.py`, `set_dates.py` | write operations, only on request |
-| `scripts/setup.sh` | checks and installs prerequisites; `--mcp` adds the optional [apple-photos-mcp](https://www.npmjs.com/package/apple-photos-mcp) server (pinned, hash-checked) |
+| `scripts/setup.sh` | checks and installs prerequisites; `--permissions` reports what macOS allows right now; `--mcp` adds the optional [apple-photos-mcp](https://www.npmjs.com/package/apple-photos-mcp) server (pinned, hash-checked) |
 
 **About the helper app.** `photokit.sh` installs the signed copy from `helper/` only if it was built from
 the `photokit.swift` in this repo and its signature checks out. To compile your own instead, run
@@ -170,7 +171,7 @@ running under your account can launch the helper and use its access, which inclu
 changing dates, and marking photos hidden or favorite. To take that back, turn it off in System Settings →
 Privacy & Security → Photos.
 
-Requires macOS (tested on macOS 26, Apple Silicon), uv, and the Xcode Command Line Tools. Folder
+Requires macOS (tested on macOS 26, Apple Silicon), and uv. The nightly index job also needs the Xcode Command Line Tools. Folder
 indexing and contact sheets also work for plain image folders on any Mac.
 
 ## Companion: video-skill
